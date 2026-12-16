@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-_raw_ ファイルの記事をGemini Flash APIで要約し、フロントマターにai_summaryを追記する。
+_raw_ ファイルの記事の本文を取得してGemini Flash APIで要約し、フロントマターにai_summaryを追記する。
 """
 
 import os
@@ -8,7 +8,9 @@ import sys
 import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
+from urllib.parse import urlparse
 
+import trafilatura
 import yaml
 from google import genai
 from google.genai import errors as genai_errors
@@ -17,9 +19,14 @@ JST = timezone(timedelta(hours=9))
 
 PROMPT_TEMPLATE = """\
 以下のニュース記事を日本語で5〜6行で要約してください。
+本文に書かれていないことは補わないでください。
 
 タイトル: {title}
-内容: {description}"""
+本文: {body}"""
+
+# これより短い抽出結果は、本文を取れていないとみなす
+MIN_BODY_LENGTH = 200
+MAX_BODY_LENGTH = 8000
 
 
 def parse_raw_file(path: Path) -> tuple[dict, str] | None:
@@ -52,8 +59,24 @@ def write_with_summary(path: Path, fm: dict, body: str) -> None:
     path.write_text(f"---\n{frontmatter}\n---\n\n{body}\n")
 
 
-def summarize(client: genai.Client, title: str, description: str) -> str:
-    prompt = PROMPT_TEMPLATE.format(title=title, description=description)
+def fetch_body(url: str) -> str | None:
+    """記事ページから本文を抽出する。取れなければNone。"""
+    # Google News の URL は転送用ページで、記事の本文がない
+    if not url or urlparse(url).hostname == "news.google.com":
+        return None
+    try:
+        html = trafilatura.fetch_url(url)
+        text = trafilatura.extract(html, include_comments=False) if html else None
+    except Exception as e:
+        print(f"  fetch failed: {url}: {e}", file=sys.stderr)
+        return None
+    if not text or len(text) < MIN_BODY_LENGTH:
+        return None
+    return text[:MAX_BODY_LENGTH]
+
+
+def summarize(client: genai.Client, title: str, body: str) -> str:
+    prompt = PROMPT_TEMPLATE.format(title=title, body=body)
     for attempt in range(3):
         try:
             response = client.models.generate_content(
@@ -100,17 +123,23 @@ def main():
             skipped += 1
             continue
 
-        fm, body = parsed
+        fm, description = parsed
         if "ai_summary" in fm:
             print(f"  SKIP (already summarized): {path.name}")
             skipped += 1
             continue
 
         title = fm.get("title", "")
+        url = fm.get("url", "")
+        body = fetch_body(url)
+        if body is None:
+            print(f"  SKIP (no body): {url}", file=sys.stderr)
+            skipped += 1
+            continue
+
         try:
-            summary = summarize(client, title, body)
-            fm["ai_summary"] = summary
-            write_with_summary(path, fm, body)
+            fm["ai_summary"] = summarize(client, title, body)
+            write_with_summary(path, fm, description)
             print(f"  DONE: {path.name}")
             done += 1
         except Exception as e:
