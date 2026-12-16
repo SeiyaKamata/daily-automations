@@ -62,9 +62,12 @@ def write_with_summary(path: Path, fm: dict, body: str) -> None:
 def fetch_body(url: str) -> str | None:
     """記事ページから本文を抽出する。取れなければNone。"""
     # Google News の URL は転送用ページで、記事の本文がない
-    if not url or urlparse(url).hostname == "news.google.com":
+    if not url:
         return None
     try:
+        # 壊れた URL は urlparse が ValueError を出すので、try の中で解析する
+        if urlparse(url).hostname == "news.google.com":
+            return None
         html = trafilatura.fetch_url(url)
         text = trafilatura.extract(html, include_comments=False) if html else None
     except Exception as e:
