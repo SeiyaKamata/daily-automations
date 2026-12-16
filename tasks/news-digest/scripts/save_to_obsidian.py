@@ -11,7 +11,6 @@ from pathlib import Path
 import yaml
 
 JST = timezone(timedelta(hours=9))
-FALLBACK_BODY_LENGTH = 500
 
 
 def parse_article(path: Path) -> tuple[dict, str] | None:
@@ -80,8 +79,9 @@ def main():
             print(f"  SKIP (parse error): {path.name}", file=sys.stderr)
             skipped += 1
             continue
-        fm, body = parsed
-        summary = fm.get("ai_summary") or body[:FALLBACK_BODY_LENGTH]
+        fm, _ = parsed
+        # 要約がない記事はタイトルとURLだけを載せる
+        summary = fm.get("ai_summary", "")
         articles.append({
             "title": fm.get("title", ""),
             "url": fm.get("url", ""),

@@ -7,7 +7,7 @@ RSSで収集したニュース記事をGemini APIで自動要約し、Obsidian S
 ```
 GitHub Actions: Daily News Digest (cron: JST 6:00)
   → feeds.yaml からRSSを取得
-  → Gemini APIで各記事を要約（失敗した場合はdescriptionをそのまま保存）
+  → 記事の本文を取得してGemini APIで要約（本文が取れない・要約に失敗した記事はタイトルとURLのみ）
   → Obsidian Syncのvaultにnews/YYYY-MM-DD.mdとして1日1ファイルで保存
 ```
 
